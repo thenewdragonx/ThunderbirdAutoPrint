@@ -1,0 +1,30 @@
+{
+  "manifest_version": 2,
+  "name": "Thunderbird AutoPrint",
+  "version": "0.9.0",
+  "description": "Prepare incoming attachments for automatic printing",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "autoprint@labft.ru",
+      "strict_min_version": "128.0"
+    }
+  },
+  "permissions": [
+    "accountsRead",
+    "messagesRead",
+    "storage",
+    "nativeMessaging",
+    "alarms"
+  ],
+  "background": {
+    "scripts": [
+      "policy.js",
+      "native.js",
+      "background.js"
+    ]
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  }
+}
