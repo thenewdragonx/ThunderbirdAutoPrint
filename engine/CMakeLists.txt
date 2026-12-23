@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(AutoPrintEngine VERSION 0.9.0 LANGUAGES CXX)
+project(AutoPrintEngine VERSION 0.9.1 LANGUAGES CXX)
 if(NOT WIN32)
   message(FATAL_ERROR "Windows only")
 endif()

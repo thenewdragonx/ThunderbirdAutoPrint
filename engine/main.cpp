@@ -1,5 +1,7 @@
 #include <QCoreApplication>
 #include <QProcess>
+#include <QTextStream>
+#include <QStringConverter>
 #include <QSettings>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -34,23 +36,40 @@ static void reply(bool ok, QString error={}, QString status={}, QJsonObject extr
 static bool state(QSqlDatabase db,const QString &id,const QString &status,const QString &error={}) {
  QSqlQuery q(db);q.prepare("UPDATE jobs SET status=?, error=? WHERE id=?");q.addBindValue(status);q.addBindValue(error.isNull()?QString(""):error);q.addBindValue(id);return q.exec();
 }
+static void logLine(const QString &message){
+ const auto dir=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+ QDir().mkpath(dir); QFile f(dir+"/autoprint-debug.log");
+ if(f.open(QIODevice::Append|QIODevice::Text)){QTextStream out(&f);out.setEncoding(QStringConverter::Utf8);out<<QDateTime::currentDateTime().toString(Qt::ISODate)<<" "<<message<<"\n";}
+}
 static QString drain(QSqlDatabase db){
  QSqlQuery q(db);if(!q.exec("SELECT id,path FROM jobs WHERE status='queued' ORDER BY created,id LIMIT 1"))return "database-error";
  if(!q.next())return "idle";const auto id=q.value(0).toString();const auto path=QDir::toNativeSeparators(q.value(1).toString());q.finish();
  DWORD count=0;GetDefaultPrinterW(nullptr,&count);if(!count)return "no-printer";
- if(!QFileInfo::exists(path)){state(db,id,"failed","Missing staged file");return "failed";}
+ logLine("Dispatch path: "+path);
+ if(!QFileInfo(path).isFile()){state(db,id,"failed","Missing staged file");return "failed";}
  if(!state(db,id,"dispatching"))return "database-error";
  QProcess worker; worker.setProgram(QCoreApplication::applicationFilePath());worker.setArguments({"--print-worker",path});worker.start();
  if(!worker.waitForStarted(3000)){state(db,id,"queued","Worker could not start");return "worker-error";}
- if(!worker.waitForFinished(15000)){worker.kill();worker.waitForFinished(2000);state(db,id,"uncertain","Shell timeout; check printer manually");return "uncertain";}
+ if(!worker.waitForFinished(20000)){worker.kill();worker.waitForFinished(2000);state(db,id,"uncertain","Shell timeout; check printer manually");return "uncertain";}
+ logLine(QString("Worker exit=%1 stderr=%2").arg(worker.exitCode()).arg(QString::fromUtf8(worker.readAllStandardError())));
  const bool sent=worker.exitStatus()==QProcess::NormalExit&&worker.exitCode()==0;
  const QString status=sent?"submitted":"uncertain";
- if(!state(db,id,status,sent?QString():QString::fromUtf8(worker.readAllStandardError()).left(512)))return "database-error";return status;
+ if(!state(db,id,status,sent?QString():QString("Worker exit %1; see autoprint-debug.log").arg(worker.exitCode())))return "database-error";return status;
 }
 static int printWorker(const QString &path){
- const auto com=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE);if(FAILED(com))return 2;
- const auto wide=QDir::toNativeSeparators(path).toStdWString();SHELLEXECUTEINFOW info{};info.cbSize=sizeof(info);info.fMask=SEE_MASK_FLAG_NO_UI|SEE_MASK_NOASYNC;info.lpVerb=L"print";info.lpFile=wide.c_str();info.nShow=SW_HIDE;
- const BOOL sent=ShellExecuteExW(&info);const DWORD code=sent?0:GetLastError();CoUninitialize();if(!sent)std::cerr<<"Shell error "<<code;return sent?0:3;
+ const QFileInfo file(path); if(!file.isFile()||!file.isReadable()){logLine("Missing or unreadable: "+path);return 4;}
+ const auto com=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE);
+ if(FAILED(com)){logLine(QString("COM HRESULT=%1").arg(qulonglong(static_cast<unsigned long>(com)),0,16));return 2;}
+ const auto wide=QDir::toNativeSeparators(file.absoluteFilePath()).toStdWString();
+ const auto cwd=QDir::toNativeSeparators(file.absolutePath()).toStdWString();
+ SHELLEXECUTEINFOW info{};info.cbSize=sizeof(info);
+ info.fMask=SEE_MASK_FLAG_NO_UI|SEE_MASK_NOASYNC|SEE_MASK_NOCLOSEPROCESS;
+ info.lpVerb=L"print";info.lpFile=wide.c_str();info.lpDirectory=cwd.c_str();info.nShow=SW_SHOWNORMAL;
+ SetLastError(0);const BOOL sent=ShellExecuteExW(&info);const DWORD code=sent?0:GetLastError();
+ logLine(QString("Shell accepted=%1 error=%2 path=%3").arg(int(sent)).arg(code).arg(file.absoluteFilePath()));
+ if(info.hProcess){const DWORD wait=WaitForSingleObject(info.hProcess,5000);DWORD exitCode=0;GetExitCodeProcess(info.hProcess,&exitCode);logLine(QString("Process wait=%1 exit=%2").arg(wait).arg(exitCode));CloseHandle(info.hProcess);}
+ else logLine("No process handle returned");
+ CoUninitialize();if(!sent)std::cerr<<"Shell error "<<code;return sent?0:3;
 }
 
 int main(int argc,char**argv){
@@ -58,7 +77,7 @@ int main(int argc,char**argv){
  _setmode(_fileno(stdin),_O_BINARY);_setmode(_fileno(stdout),_O_BINARY);
 #endif
  QCoreApplication app(argc,argv);app.setOrganizationName("LabFT");app.setApplicationName("AutoPrintEngine");
- if(app.arguments().size()==3&&app.arguments().at(1)=="--print-worker")return printWorker(app.arguments().at(2));
+ if(app.arguments().size()==3&&(app.arguments().at(1)=="--print-worker"||app.arguments().at(1)=="--diagnostic-print"))return printWorker(app.arguments().at(2));
  QSettings settings; int storageMiB=qBound(64,settings.value("storageMiB",512).toInt(),4096);int retentionDays=qBound(1,settings.value("retentionDays",7).toInt(),90);
  constexpr int limit=10*1024*1024; QByteArray data;QString hash,ext;int expected=0;bool active=false;
  const QString root=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+"/staging";

@@ -8,5 +8,8 @@ RU/EN settings, selectable formats, SQLite queue inspection (latest 100), defaul
 ## 0.6.0
 Pending transfer metadata is stored before native transfer; retries reread the original attachment and verify SHA-256. Deleted/moved messages or changed permissions may prevent recovery. Shell dispatch runs in a separate worker with a 15-second timeout; external applications may continue running, so ambiguous jobs are never automatically retried. Storage 64–4096 MiB and retention 1–90 days configurable via native QSettings. Cleanup uses original enqueue date, on host startup. Office files remain potentially dangerous: disable macros and external content in Office; sender allowlist is not authentication. Physical test print and Windows integration remain pending.
 
-## 0.9.0
+## 0.9.1
 GitHub Actions: Windows x64 MSVC and MinGW, Qt 6.11.0, windeployqt, SQLite plugin check, protocol smoke test (disposable CI only, no physical printing). Upload the source directory including .github to GitHub. Download the successful workflow artifact, extract, close Thunderbird, run installer install.ps1 from package, then install XPI manually via Add-ons Manager. Configure hourly mail checking in Thunderbird, mailbox and sender allowlist. Disable Office macros/external content. Test print queues a TXT document; processing requires enabled configured mailbox. It depends on the Windows TXT print handler. Uninstall via uninstall.ps1 and remove extension manually; queue retained. CI has not run here. Qt SDK/tool availability and Windows behavior remain unverified.
+
+
+Диагностика RC1: см. TEST-RU.md.
