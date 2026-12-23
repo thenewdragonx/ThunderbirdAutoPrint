@@ -1,37 +1,16 @@
-# Thunderbird AutoPrint 0.9.1 RC1 — диагностика Windows
+# Thunderbird AutoPrint 0.9.1 RC2 — проверка
 
-## Сборка
-Используйте Qt 6.11.x (Core, Sql), CMake и совместимый MinGW/MSVC. CI настроен на 6.11.2; доступность SDK не проверена. Из корня исходников:
-
-```powershell
-cmake -S engine -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release
-cmake --install build --config Release --prefix package
-windeployqt --release --compiler-runtime package/bin/AutoPrintEngine.exe
-python installer/package.py
-```
-
-Закройте Thunderbird, сохраните копию прежнего EXE и базы queue.sqlite. Замените комплект bin целиком совместимыми DLL и EXE, установите XPI 0.9.1 через менеджер дополнений. Если путь к EXE изменился, повторите регистрацию штатным скриптом. Не удаляйте прежнюю очередь. Не нажимайте повтор для старых заданий до проверки принтера.
-
-## Диагностика
-В PowerShell (путь к новому EXE при необходимости исправьте):
+1. Соберите engine через CMake с Qt 6.11 Core/Sql или GitHub Actions. При ручном запуске workflow выберите доступную версию Qt 6.11.x. Доступность SDK не подтверждена.
+2. Закройте Thunderbird. Установите новый EXE вместе с DLL и зарегистрируйте через installer/register-windows.ps1 (параметр EnginePath). Обновите XPI в менеджере дополнений. Проверьте, что заголовок настроек содержит RC2. Базу SQLite не удаляйте.
+3. Отключите автоматическую обработку и сохраните настройки. Нажмите «Тестовая печать» и подтвердите. Должно создаться и немедленно обработаться именно новое задание, не старые записи. Статус submitted означает принятие Shell, а не подтверждение физической печати.
+4. Проверьте бумагу. Не повторяйте задания submitted/uncertain без проверки принтера. Кнопка «Обработать следующее задание» отправляет только одно ожидающее задание после подтверждения.
+5. Получите журнал:
 
 ```powershell
-$exe = 'D:\AutoPrintTest\bin\AutoPrintEngine.exe'
-New-Item -ItemType Directory -Path 'H:\temp\1' -Force
-Set-Content -LiteralPath 'H:\temp\1\test.txt' -Value 'AutoPrint diagnostic ASCII'
-& $exe --diagnostic-print 'H:\temp\1\test.txt'
-$LASTEXITCODE
-$dir = Join-Path $env:LOCALAPPDATA 'LabFT\AutoPrintEngine'
-New-Item -ItemType Directory -Path $dir -Force
-$file = Join-Path $dir 'diagnostic.txt'
-Set-Content -LiteralPath $file -Value 'AutoPrint diagnostic profile'
-& $exe --diagnostic-print $file
-$LASTEXITCODE
-Get-Content -LiteralPath (Join-Path $dir 'autoprint-debug.log') -Encoding UTF8
+Get-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'LabFT\AutoPrintEngine\autoprint-debug.log') -Encoding UTF8 -Tail 80
 ```
 
-Каждый вызов может распечатать один лист. Код 0 означает принятие Shell-запроса, не физическую печать. Сравните с `Start-Process -FilePath $file -Verb Print`. Затем запустите Thunderbird, проверьте подключение, выполните одну тестовую печать и дождитесь обработки очереди. Пришлите журнал и сообщите, какие листы вышли. Журнал содержит локальные пути; при необходимости обезличьте их.
+Ожидаемые строки: RC2 native op=test-print, Test queued id=..., Dispatch path, Shell accepted, Worker exit, Test dispatch result. Если RC2 native отсутствует, проверьте регистрацию EXE. При отсутствии Shell accepted проверьте предыдущие строки. При submitted без бумаги пришлите журнал и статус принтера.
+6. После успешной ручной печати включите автоматику, выберите ящик и разрешённого отправителя, отправьте новое уникальное TXT/PDF вложение. Проверьте очередь и бумагу. Не используйте старые задания для проверки дедупликации без осознанного подтверждения.
 
-## Ограничения
-Windows-сборка и физическая печать не проверены в среде разработки. Изменены режим показа, рабочий каталог, получение дескриптора процесса и ожидание до 5 секунд. Это диагностическая гипотеза, не доказанное исправление. COM и Unicode Shell API уже присутствовали в 0.9.0. Хранилище не перенесено; H:\temp\1 используется только для отдельного теста. Мониторинг spooler и исходные имена вложений отложены. Старые задания не переотправляются автоматически.
+Windows-компиляция и физическая печать RC2 в среде разработки не проверены. Spooler API для подтверждения задания пока не реализован.

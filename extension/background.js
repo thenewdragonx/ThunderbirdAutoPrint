@@ -40,8 +40,9 @@ async function recover(s){
   }catch(e){console.error('Recovery:',e);}
  }
 }
-async function pump(){const s={...defaults,...(await browser.storage.local.get('settings')).settings};if(!s.enabled||!s.accountId||!s.senders.length)return;await recover(s);for(let i=0;i<20;i++){const r=await drainQueue();if(!['submitted','uncertain','failed'].includes(r.status))break;}}
+async function pump(){const s={...defaults,...(await browser.storage.local.get('settings')).settings};if(!s.enabled)return;if(s.accountId&&s.senders.length)await recover(s);await drainPending();}
+async function drainPending(){for(let i=0;i<20;i++){const r=await drainQueue();if(!['submitted','uncertain','failed'].includes(r.status))break;}}
 browser.alarms.create('queue',{periodInMinutes:1});
 browser.alarms.onAlarm.addListener(a=>{if(a.name==='queue')chain=chain.then(pump).catch(console.error);});
 
-browser.runtime.onMessage.addListener(msg=>{if(!['inspect','requeue','configure','test-print'].includes(msg?.op))return;const task=chain.then(()=>nativeSession(send=>send({op:msg.op,id:msg.id,storageMiB:msg.storageMiB,retentionDays:msg.retentionDays})));chain=task.catch(console.error);return task;});
+browser.runtime.onMessage.addListener(msg=>{if(!['inspect','requeue','configure','test-print','process-queue'].includes(msg?.op))return;const task=chain.then(()=>msg.op==='process-queue'?drainQueue():nativeSession(send=>send({op:msg.op,id:msg.id,storageMiB:msg.storageMiB,retentionDays:msg.retentionDays,dispatch:msg.op==='test-print'})));chain=task.catch(console.error);return task;});

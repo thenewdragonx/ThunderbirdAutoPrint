@@ -13,3 +13,6 @@ GitHub Actions: Windows x64 MSVC and MinGW, Qt 6.11.0, windeployqt, SQLite plugi
 
 
 Диагностика RC1: см. TEST-RU.md.
+
+## RC2
+Ручная печать нового тестового задания немедленно; ручная обработка одного ожидающего задания; журнал операций Native Messaging. См. TEST-RU.md.

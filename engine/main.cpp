@@ -41,10 +41,10 @@ static void logLine(const QString &message){
  QDir().mkpath(dir); QFile f(dir+"/autoprint-debug.log");
  if(f.open(QIODevice::Append|QIODevice::Text)){QTextStream out(&f);out.setEncoding(QStringConverter::Utf8);out<<QDateTime::currentDateTime().toString(Qt::ISODate)<<" "<<message<<"\n";}
 }
-static QString drain(QSqlDatabase db){
- QSqlQuery q(db);if(!q.exec("SELECT id,path FROM jobs WHERE status='queued' ORDER BY created,id LIMIT 1"))return "database-error";
- if(!q.next())return "idle";const auto id=q.value(0).toString();const auto path=QDir::toNativeSeparators(q.value(1).toString());q.finish();
- DWORD count=0;GetDefaultPrinterW(nullptr,&count);if(!count)return "no-printer";
+static QString drain(QSqlDatabase db, const QString &onlyId = {}){
+ QSqlQuery q(db);q.prepare(onlyId.isEmpty()?"SELECT id,path FROM jobs WHERE status='queued' ORDER BY created,id LIMIT 1":"SELECT id,path FROM jobs WHERE status='queued' AND id=?"); if(!onlyId.isEmpty())q.addBindValue(onlyId); if(!q.exec()){logLine("Queue query failed: "+q.lastError().text());return "database-error";}
+ if(!q.next()){logLine("Queue idle");return "idle";}const auto id=q.value(0).toString();const auto path=QDir::toNativeSeparators(q.value(1).toString());q.finish();
+ DWORD count=0;GetDefaultPrinterW(nullptr,&count);if(!count){logLine("No default printer");return "no-printer";}
  logLine("Dispatch path: "+path);
  if(!QFileInfo(path).isFile()){state(db,id,"failed","Missing staged file");return "failed";}
  if(!state(db,id,"dispatching"))return "database-error";
@@ -88,7 +88,7 @@ int main(int argc,char**argv){
  // Retain submitted files for seven days; uncertain jobs require manual review.
  if(init.exec(QString("SELECT path FROM jobs WHERE status='submitted' AND created < strftime('%s','now')-%1").arg(retentionDays*86400))){while(init.next())QFile::remove(init.value(0).toString());}init.finish();
  for(;;){uint32_t n=0;if(!std::cin.read(reinterpret_cast<char*>(&n),4))break;if(!n||n>256*1024)return 2;QByteArray raw(int(n),'\0');if(!std::cin.read(raw.data(),n))return 2;
- QJsonParseError err;auto doc=QJsonDocument::fromJson(raw,&err);if(err.error!=QJsonParseError::NoError||!doc.isObject()){reply(false,"Invalid JSON");continue;}auto o=doc.object();auto op=o.value("op").toString();
+ QJsonParseError err;auto doc=QJsonDocument::fromJson(raw,&err);if(err.error!=QJsonParseError::NoError||!doc.isObject()){reply(false,"Invalid JSON");continue;}auto o=doc.object();auto op=o.value("op").toString(); if(op!="chunk")logLine("RC2 native op="+op);
  if(op=="begin") {active=false;data.clear();expected=o.value("size").toInt();hash=o.value("hash").toString();ext=QFileInfo(o.value("name").toString()).suffix().toLower();if(ext=="jpg")ext="jpeg";if(ext=="tif")ext="tiff";
  if(expected<=0||expected>limit||!QRegularExpression("^[a-f0-9]{64}$").match(hash).hasMatch()||!QStringList{"pdf","jpeg","png","tiff","txt","bmp","rtf","doc","docx","xls","xlsx","ppt","pptx","odt","ods","odp","csv"}.contains(ext)){reply(false,"Invalid metadata");continue;}active=true;reply(true);
  }else if(op=="chunk"&&active){auto decoded=QByteArray::fromBase64Encoding(o.value("data").toString().toLatin1(),QByteArray::AbortOnBase64DecodingErrors);if(!decoded||decoded.decoded.isEmpty()||decoded.decoded.size()>65536||data.size()+decoded.decoded.size()>expected){active=false;data.clear();reply(false,"Invalid chunk");continue;}data+=decoded.decoded;reply(true);
@@ -116,8 +116,8 @@ int main(int argc,char**argv){
  const QString path=root+"/"+id; QSaveFile file(path);
  if(!file.open(QIODevice::WriteOnly)||file.write(text)!=text.size()||!file.commit()){reply(false,"Test file write failed");continue;}
  QSqlQuery q(db);q.prepare("INSERT INTO jobs(id,path,status,created) VALUES(?,?,'queued',?)");q.addBindValue(id);q.addBindValue(path);q.addBindValue(QDateTime::currentSecsSinceEpoch());
- if(!q.exec()){QFile::remove(path);reply(false,"Test queue insert failed");continue;}reply(true,{},"queued");
- }else if(op=="drain") {reply(true,{},drain(db));
+ if(!q.exec()){QFile::remove(path);reply(false,"Test queue insert failed");continue;}logLine("Test queued id="+id); if(o.value("dispatch").toBool()){const auto result=drain(db,id);logLine("Test dispatch result="+result);reply(true,{},result,QJsonObject{{"id",id}});}else reply(true,{},"queued",QJsonObject{{"id",id}});
+ }else if(op=="drain") {const auto result=drain(db);logLine("Drain result="+result);reply(true,{},result);
  }else reply(false,"Unexpected operation");
  }
 }
