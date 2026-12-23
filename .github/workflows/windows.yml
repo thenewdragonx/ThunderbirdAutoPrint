@@ -1,5 +1,13 @@
 name: Windows release
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      qt_version:
+        description: Qt 6.11 SDK version available in repository
+        default: "6.11.0"
+        type: string
 jobs:
   build:
     runs-on: windows-2022
@@ -21,7 +29,8 @@ jobs:
           python-version: '3.12'
       - uses: jurplel/install-qt-action@v4
         with:
-          version: '6.11.2'
+          version: ${{ inputs.qt_version || '6.11.0' }}
+          setup-python: false
           arch: ${{ matrix.arch }}
           tools: ${{ matrix.arch == 'win64_mingw' && 'tools_mingw1310' || '' }}
           cache: true
@@ -47,12 +56,14 @@ jobs:
         run: |
           node tests/policy.test.js
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node tests/queue.test.js
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/native_test.py package/bin/AutoPrintEngine.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python installer/package.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: AutoPrint-0.9.1-${{ matrix.arch }}
+          name: AutoPrint-0.9.1-RC2-${{ matrix.arch }}
           path: package/
           if-no-files-found: error
