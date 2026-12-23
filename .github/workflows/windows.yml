@@ -1,0 +1,58 @@
+name: Windows release
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  build:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: win64_msvc2022_64
+            generator: Visual Studio 17 2022
+          - arch: win64_mingw
+            generator: Ninja
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.11.0'
+          arch: ${{ matrix.arch }}
+          tools: ${{ matrix.arch == 'win64_mingw' && 'tools_mingw1310' || '' }}
+          cache: true
+      - name: Configure and build
+        shell: pwsh
+        run: |
+          if ('${{ matrix.arch }}' -eq 'win64_mingw') {
+            $gcc = Get-ChildItem (Join-Path $env:QT_ROOT_DIR '../..') -Filter g++.exe -Recurse | Select-Object -First 1
+            if (!$gcc) { throw 'MinGW compiler missing' }
+            $env:PATH = "$($gcc.DirectoryName);$env:PATH"
+          }
+          cmake -S engine -B build -G '${{ matrix.generator }}' -DCMAKE_BUILD_TYPE=Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build --config Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --install build --config Release --prefix package
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          windeployqt --release --compiler-runtime package/bin/AutoPrintEngine.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (!(Test-Path package/bin/sqldrivers/qsqlite.dll)) { throw 'SQLite plugin missing' }
+      - name: Tests and packaging
+        shell: pwsh
+        run: |
+          node tests/policy.test.js
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/native_test.py package/bin/AutoPrintEngine.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python installer/package.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AutoPrint-0.9.0-${{ matrix.arch }}
+          path: package/
+          if-no-files-found: error
